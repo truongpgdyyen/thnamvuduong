@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản lý & Thống kê Điểm - TH Nam Vũ Dương</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      table { font-size: 12px !important; }
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+    /* Cỡ chữ lớn & độ rộng thoáng cho bảng nhập điểm và thống kê */
+    table { font-size: 14px !important; }
+    table th, table td { padding: 8px 6px !important; }
+    .score-input {
+      width: 58px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 500;
+      padding: 5px 2px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+    }
+    .score-input:focus { outline: none; border-color: #2563eb; background: #eff6ff; }
+
+    #boxKhoi table, #boxTruong table { font-size: 15px !important; }
+    #boxKhoi th, #boxTruong th,
+    #boxKhoi td, #boxTruong td { padding: 10px 8px !important; }
+    .col-sl { min-width: 58px; }
+    .col-pct { min-width: 76px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <header class="bg-blue-800 text-white shadow no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs uppercase tracking-wider text-blue-200">UBND Xã Vũ Dương • Năm học 2026-2027</div>
+        <h1 class="text-lg font-bold">TRƯỜNG TH NAM VŨ DƯƠNG — QUẢN LÝ & THỐNG KÊ ĐIỂM KIỂM TRA ĐỊNH KỲ</h1>
+      </div>
+      <div id="statusBadge" class="text-xs bg-blue-700 px-3 py-1.5 rounded-full">Đang kết nối...</div>
+    </div>
+    <nav class="max-w-7xl mx-auto px-4 flex gap-1 overflow-x-auto">
+      <button onclick="switchTab('nhap')" id="tab-nhap" class="tab-btn px-4 py-2 text-sm font-medium bg-slate-50 text-blue-800 rounded-t-lg">1. Nhập điểm</button>
+      <button onclick="switchTab('xem')" id="tab-xem" class="tab-btn px-4 py-2 text-sm font-medium text-blue-100 hover:bg-blue-700 rounded-t-lg">2. Xem điểm & Phổ điểm lớp</button>
+      <button onclick="switchTab('khoi')" id="tab-khoi" class="tab-btn px-4 py-2 text-sm font-medium text-blue-100 hover:bg-blue-700 rounded-t-lg">3. Thống kê theo khối</button>
+      <button onclick="switchTab('truong')" id="tab-truong" class="tab-btn px-4 py-2 text-sm font-medium text-blue-100 hover:bg-blue-700 rounded-t-lg">4. Thống kê toàn trường</button>
+    </nav>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-4 py-5">
+    <div id="loader" class="text-center py-16 text-slate-600">
+      <div class="animate-spin inline-block w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full mb-3"></div>
+      <p class="font-medium">Đang kết nối Google Trang tính và tải danh sách học sinh...</p>
+    </div>
+
+    <!-- TAB 1: NHẬP ĐIỂM -->
+    <section id="view-nhap" class="hidden">
+      <div class="bg-white rounded-xl shadow-sm border p-4 mb-4 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="flex items-center gap-3 flex-wrap">
+          <label class="text-sm font-semibold">Chọn lớp:</label>
+          <select id="selectClassNhap" onchange="renderNhapDiem()" class="border rounded-lg px-3 py-1.5 text-sm font-semibold text-blue-800 bg-blue-50"></select>
+          <span id="infoNhap" class="text-sm text-slate-600"></span>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="downloadExcelTemplate()" class="px-3 py-1.5 text-sm border border-emerald-600 text-emerald-700 bg-emerald-50 rounded-lg hover:bg-emerald-100 font-medium">Tải Excel mẫu</button>
+          <label class="px-3 py-1.5 text-sm border border-blue-600 text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 font-medium cursor-pointer">
+            Nhập từ Excel (theo Mã HS)
+            <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="importFromExcel(event)">
+          </label>
+          <button onclick="loadFromSheet()" class="px-3 py-1.5 text-sm border rounded-lg hover:bg-slate-100">Tải lại dữ liệu</button>
+          <button onclick="saveCurrentClass()" id="btnSaveClass" class="px-4 py-1.5 text-sm bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-lg">Lưu điểm cả lớp vào Google Sheet</button>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl shadow-sm border overflow-x-auto">
+        <table class="w-full text-sm border-collapse">
+          <thead class="bg-blue-50 text-blue-900">
+            <tr>
+              <th rowspan="2" class="border p-2 w-12">STT</th>
+              <th rowspan="2" class="border p-2 min-w-[115px]">Mã học sinh</th>
+              <th rowspan="2" class="border p-2 text-left min-w-[180px]">Họ và tên</th>
+              <th rowspan="2" class="border p-2 min-w-[100px]">Ngày sinh</th>
+              <th rowspan="2" class="border p-2 w-16">Toán</th>
+              <th colspan="3" class="border p-1">Tiếng Việt</th>
+              <th rowspan="2" class="border p-2 w-16">Công nghệ</th>
+              <th rowspan="2" class="border p-2 w-16">Tin học</th>
+              <th colspan="3" class="border p-1">Tiếng Anh</th>
+              <th rowspan="2" class="border p-2 w-16">Khoa học</th>
+              <th rowspan="2" class="border p-2 w-16">LS & ĐL</th>
+              <th rowspan="2" class="border p-2 min-w-[120px]">Ghi chú</th>
+            </tr>
+            <tr>
+              <th class="border p-1 w-16">Viết</th>
+              <th class="border p-1 w-16">Đọc</th>
+              <th class="border p-1 w-16 bg-blue-100">Chung</th>
+              <th class="border p-1 w-16">Nghe</th>
+              <th class="border p-1 w-16">Viết</th>
+              <th class="border p-1 w-16 bg-blue-100">Chung</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyNhap"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 2: XEM ĐIỂM & PHỔ ĐIỂM THEO LỚP -->
+    <section id="view-xem" class="hidden">
+      <div class="bg-white rounded-xl shadow-sm border p-4 mb-4 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="flex items-center gap-3 flex-wrap">
+          <label class="text-sm font-semibold">Chọn lớp:</label>
+          <select id="selectClassXem" onchange="renderXemVaPhoDiem()" class="border rounded-lg px-3 py-1.5 text-sm font-semibold text-blue-800 bg-blue-50"></select>
+          <span id="infoXem" class="text-sm text-slate-600"></span>
+        </div>
+        <button onclick="exportClassScoreAndDist()" class="px-4 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg">Xuất file điểm theo lớp</button>
+      </div>
+      <div class="bg-white rounded-xl shadow-sm border overflow-x-auto p-5 mb-5" id="boxBangDiemLop"></div>
+      <div class="bg-white rounded-xl shadow-sm border overflow-x-auto p-5" id="boxPhoDiemLop"></div>
+    </section>
+
+    <!-- TAB 3: THỐNG KÊ THEO KHỐI -->
+    <section id="view-khoi" class="hidden">
+      <div class="bg-white rounded-xl shadow-sm border p-4 mb-4 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="flex items-center gap-3 flex-wrap">
+          <label class="text-sm font-semibold">Chọn khối:</label>
+          <select id="selectKhoi" onchange="renderKhoi()" class="border rounded-lg px-3 py-1.5 text-sm font-semibold text-blue-800 bg-blue-50">
+            <option value="1">Khối 1</option>
+            <option value="2">Khối 2</option>
+            <option value="3">Khối 3</option>
+            <option value="4">Khối 4</option>
+            <option value="5" selected>Khối 5</option>
+          </select>
+          <label class="text-sm font-semibold ml-2">Chọn môn:</label>
+          <select id="selectMonKhoi" onchange="renderKhoi()" class="border rounded-lg px-3 py-1.5 text-sm">
+            <option value="toan">Toán</option>
+            <option value="tvViet">Tiếng Việt (Viết)</option>
+            <option value="tvDoc">Tiếng Việt (Đọc)</option>
+            <option value="tvChung">Tiếng Việt (Chung)</option>
+            <option value="congNghe">Công nghệ</option>
+            <option value="tinHoc">Tin học</option>
+            <option value="taChung">Tiếng Anh (Chung)</option>
+            <option value="khoaHoc">Khoa học</option>
+            <option value="lsdl">Lịch sử & Địa lí</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="exportKhoiCurrentSubject()" class="px-3 py-1.5 text-sm border border-emerald-600 text-emerald-700 bg-emerald-50 rounded-lg hover:bg-emerald-100 font-medium">Xuất môn đang xem</button>
+          <button onclick="exportAllKhoiAndSubjects()" class="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-medium">Xuất tất cả khối & môn</button>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl shadow-sm border overflow-x-auto p-5" id="boxKhoi"></div>
+    </section>
+
+    <!-- TAB 4: THỐNG KÊ TOÀN TRƯỜNG -->
+    <section id="view-truong" class="hidden">
+      <div class="bg-white rounded-xl shadow-sm border p-4 mb-4 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="flex items-center gap-3 flex-wrap">
+          <label class="text-sm font-semibold">Chọn môn thống kê toàn trường:</label>
+          <select id="selectMonTruong" onchange="renderTruong()" class="border rounded-lg px-3 py-1.5 text-sm font-semibold text-blue-800 bg-blue-50">
+            <option value="toan">Toán</option>
+            <option value="tvViet">Tiếng Việt (Viết)</option>
+            <option value="tvDoc">Tiếng Việt (Đọc)</option>
+            <option value="tvChung">Tiếng Việt (Chung)</option>
+            <option value="congNghe">Công nghệ</option>
+            <option value="tinHoc">Tin học</option>
+            <option value="taChung">Tiếng Anh (Chung)</option>
+            <option value="khoaHoc">Khoa học</option>
+            <option value="lsdl">Lịch sử & Địa lí</option>
+          </select>
+        </div>
+        <button onclick="exportTruongAllSubjects()" class="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-medium">Xuất thống kê tất cả các môn</button>
+      </div>
+      <div class="bg-white rounded-xl shadow-sm border overflow-x-auto p-5" id="boxTruong"></div>
+    </section>
+  </main>
+
+  <script>
+    // >>> DÁN ĐƯỜNG LINK /exec MỚI TỪ APPS SCRIPT CỦA BẠN VÀO ĐÂY <<<
+    const API_URL = https://script.google.com/macros/s/AKfycbzW2bwVLoF_Vg9jv93-iNcS6gmw9F0LA7UNbuQGWSkgvEOhxTYkPAA00AJfMrWbMyFhWQ/exec;
+
+    let allStudents = [];
+    let classes = [];
+
+    const STAT_SUBJECTS = [
+      { k: 'toan', n: 'Toán' },
+      { k: 'tvViet', n: 'TV Viết' },
+      { k: 'tvDoc', n: 'TV Đọc' },
+      { k: 'tvChung', n: 'TV Chung' },
+      { k: 'congNghe', n: 'Công nghệ' },
+      { k: 'tinHoc', n: 'Tin học' },
+      { k: 'taChung', n: 'Tiếng Anh Chung' },
+      { k: 'khoaHoc', n: 'Khoa học' },
+      { k: 'lsdl', n: 'LS và ĐL' }
+    ];
+
+    function avgRound(a, b) {
+      if (a === '' || b === '' || a === null || b === null) return '';
+      const n1 = Number(String(a).trim().replace(',', '.'));
+      const n2 = Number(String(b).trim().replace(',', '.'));
+      if (isNaN(n1) || isNaN(n2)) return '';
+      return Math.round((n1 + n2) / 2);
+    }
+
+    function formatScore(val) {
+      if (val === '' || val === null || val === undefined) return '';
+      const num = Number(String(val).trim().replace(',', '.'));
+      if (isNaN(num)) return '';
+      return String(num);
+    }
+
+    function formatScoreComma(val) {
+      const f = formatScore(val);
+      return f === '' ? '' : f.replace('.', ',');
+    }
+
+    function setBadge(text, cls = 'bg-blue-700') {
+      const el = document.getElementById('statusBadge');
+      el.className = 'text-xs px-3 py-1.5 rounded-full ' + cls;
+      el.textContent = text;
+    }
+
+    async function loadFromSheet() {
+      if (!API_URL || API_URL.includes('DÁN_ĐƯỜNG_LINK')) {
+        setBadge('Chưa điền API_URL', 'bg-red-600');
+        document.getElementById('loader').innerHTML = '<p class="text-red-600 font-semibold">Bạn chưa dán đường link /exec vào biến API_URL trong tệp index.html!</p>';
+        return;
+      }
+      setBadge('Đang tải dữ liệu...', 'bg-amber-600');
+      document.getElementById('loader').classList.remove('hidden');
+      try {
+        const res = await fetch(API_URL);
+        const json = await res.json();
+        if (json.status !== 'ok') throw new Error(json.message || 'Lỗi tải dữ liệu');
+        allStudents = json.data || [];
+        const setCls = new Set(allStudents.map(s => s.className).filter(Boolean));
+        classes = Array.from(setCls).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+        populateClassSelects();
+        document.getElementById('loader').classList.add('hidden');
+        setBadge(`Đã kết nối • ${allStudents.length} học sinh`, 'bg-emerald-600');
+        switchTab('nhap');
+      } catch (err) {
+        setBadge('Lỗi tải dữ liệu', 'bg-red-600');
+        alert('Không tải được dữ liệu từ Google Sheet: ' + err.message);
+      }
+    }
+
+    function populateClassSelects() {
+      ['selectClassNhap', 'selectClassXem'].forEach(id => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const cur = sel.value;
+        sel.innerHTML = classes.map(c => `<option value="${c}">${c}</option>`).join('');
+        if (cur && classes.includes(cur)) sel.value = cur;
+      });
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+      document.getElementById('view-' + tab).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.className = 'tab-btn px-4 py-2 text-sm font-medium text-blue-100 hover:bg-blue-700 rounded-t-lg';
+      });
+      document.getElementById('tab-' + tab).className = 'tab-btn px-4 py-2 text-sm font-medium bg-slate-50 text-blue-800 rounded-t-lg';
+      if (tab === 'nhap') renderNhapDiem();
+      if (tab === 'xem') renderXemVaPhoDiem();
+      if (tab === 'khoi') renderKhoi();
+      if (tab === 'truong') renderTruong();
+    }
+
+    // ============ TAB 1: NHẬP ĐIỂM ============
+    function renderNhapDiem() {
+      const cls = document.getElementById('selectClassNhap').value;
+      const list = allStudents.filter(s => s.className === cls);
+      document.getElementById('infoNhap').textContent = `Sĩ số: ${list.length} học sinh`;
+      const tbody = document.getElementById('tbodyNhap');
+      tbody.innerHTML = list.map((s, idx) => {
+        const tvC = avgRound(s.tvViet, s.tvDoc);
+        const taC = avgRound(s.taNghe, s.taViet);
+        return `<tr class="hover:bg-blue-50/40" data-row="${s.rowNumber}">
+          <td class="border p-1 text-center">${idx + 1}</td>
+          <td class="border p-1.5 text-center font-mono text-xs text-slate-600">${s.studentId || ''}</td>
+          <td class="border p-1.5 font-medium">${s.name}</td>
+          <td class="border p-1 text-center">${s.dob}</td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.toan)}" onchange="onCellChange(${s.rowNumber}, 'toan', this.value)"></td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.tvViet)}" onchange="onCellChange(${s.rowNumber}, 'tvViet', this.value)"></td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.tvDoc)}" onchange="onCellChange(${s.rowNumber}, 'tvDoc', this.value)"></td>
+          <td class="border p-1 text-center font-bold bg-blue-50" id="tvc-${s.rowNumber}">${formatScore(tvC)}</td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.congNghe)}" onchange="onCellChange(${s.rowNumber}, 'congNghe', this.value)"></td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.tinHoc)}" onchange="onCellChange(${s.rowNumber}, 'tinHoc', this.value)"></td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.taNghe)}" onchange="onCellChange(${s.rowNumber}, 'taNghe', this.value)"></td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.taViet)}" onchange="onCellChange(${s.rowNumber}, 'taViet', this.value)"></td>
+          <td class="border p-1 text-center font-bold bg-blue-50" id="tac-${s.rowNumber}">${formatScore(taC)}</td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.khoaHoc)}" onchange="onCellChange(${s.rowNumber}, 'khoaHoc', this.value)"></td>
+          <td class="border p-1 text-center"><input type="number" min="0" max="10" step="0.25" class="score-input" value="${formatScore(s.lsdl)}" onchange="onCellChange(${s.rowNumber}, 'lsdl', this.value)"></td>
+          <td class="border p-1"><input type="text" class="w-full border rounded px-2 py-1 text-sm" value="${s.note || ''}" onchange="onCellChange(${s.rowNumber}, 'note', this.value)"></td>
+        </tr>`;
+      }).join('');
+    }
+
+    function onCellChange(rowNumber, field, value) {
+      const st = allStudents.find(s => s.rowNumber === rowNumber);
+      if (!st) return;
+      st[field] = value;
+      st.tvChung = avgRound(st.tvViet, st.tvDoc);
+      st.taChung = avgRound(st.taNghe, st.taViet);
+      document.getElementById('tvc-' + rowNumber).textContent = formatScore(st.tvChung);
+      document.getElementById('tac-' + rowNumber).textContent = formatScore(st.taChung);
+
+      setBadge('Đang lưu...', 'bg-amber-600');
+      fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'saveOne', record: st })
+      })
+        .then(r => r.json())
+        .then(res => {
+          if (res.status === 'ok') setBadge(`Đã lưu dòng ${rowNumber} ✓`, 'bg-emerald-600');
+          else setBadge('Lỗi lưu!', 'bg-red-600');
+        })
+        .catch(() => setBadge('Lỗi lưu!', 'bg-red-600'));
+    }
+
+    function saveCurrentClass() {
+      const cls = document.getElementById('selectClassNhap').value;
+      const list = allStudents.filter(s => s.className === cls);
+      const btn = document.getElementById('btnSaveClass');
+      btn.disabled = true; btn.textContent = 'Đang lưu...';
+      setBadge('Đang lưu cả lớp...', 'bg-amber-600');
+      fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'saveClass', records: list })
+      })
+        .then(r => r.json())
+        .then(res => {
+          btn.disabled = false; btn.textContent = 'Lưu điểm cả lớp vào Google Sheet';
+          if (res.status === 'ok') setBadge(`Đã lưu ${res.count} HS lớp ${cls} ✓`, 'bg-emerald-600');
+          else throw new Error(res.message);
+        })
+        .catch(err => {
+          btn.disabled = false; btn.textContent = 'Lưu điểm cả lớp vào Google Sheet';
+          setBadge('Lỗi lưu cả lớp!', 'bg-red-600');
+          alert('Lỗi: ' + err.message);
+        });
+    }
+
+    // Tải Excel mẫu CÓ CỘT MÃ HỌC SINH
+    function downloadExcelTemplate() {
+      const cls = document.getElementById('selectClassNhap').value;
+      const list = allStudents.filter(s => s.className === cls);
+      if (!list.length) return alert('Chưa có học sinh trong lớp ' + cls);
+
+      const rows = list.map((s, idx) => ({
+        'STT': idx + 1,
+        'Mã học sinh': s.studentId || '',
+        'Họ và tên': s.name,
+        'Ngày sinh': s.dob,
+        'Toán': formatScoreComma(s.toan),
+        'TV Viết': formatScoreComma(s.tvViet),
+        'TV Đọc': formatScoreComma(s.tvDoc),
+        'Công nghệ': formatScoreComma(s.congNghe),
+        'Tin học': formatScoreComma(s.tinHoc),
+        'TA Nghe': formatScoreComma(s.taNghe),
+        'TA Viết': formatScoreComma(s.taViet),
+        'Khoa học': formatScoreComma(s.khoaHoc),
+        'LS & ĐL': formatScoreComma(s.lsdl),
+        'Ghi chú': s.note || ''
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Lop_' + cls);
+      XLSX.writeFile(wb, `Diem_mau_lop_${cls}.xlsx`);
+    }
+
+    // Nhập từ Excel ĐỐI CHIẾU CHÍNH XÁC THEO MÃ HỌC SINH
+    function importFromExcel(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const cls = document.getElementById('selectClassNhap').value;
+      const classStudents = allStudents.filter(s => s.className === cls);
+      const normId = v => String(v || '').trim().replace(/\s+/g, '').replace(/\.0$/, '');
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const wb = XLSX.read(data, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+          let matchedCount = 0;
+          const updatedRecords = [];
+          const clean = v => (v === '' || v === null || v === undefined) ? '' : String(v).trim().replace(',', '.');
+
+          rows.forEach(r => {
+            const rawId = r['Mã học sinh'] || r['MÃ HỌC SINH'] || r['Ma hoc sinh'] || r['Mã HS'] || r['MA HS'] || r['studentId'];
+            const idKey = normId(rawId);
+            if (!idKey) return;
+
+            const st = classStudents.find(s => normId(s.studentId) === idKey);
+            if (!st) return;
+
+            if ('Toán' in r) st.toan = clean(r['Toán']);
+            if ('TV Viết' in r) st.tvViet = clean(r['TV Viết']);
+            if ('TV Đọc' in r) st.tvDoc = clean(r['TV Đọc']);
+            if ('Công nghệ' in r) st.congNghe = clean(r['Công nghệ']);
+            if ('Tin học' in r) st.tinHoc = clean(r['Tin học']);
+            if ('TA Nghe' in r) st.taNghe = clean(r['TA Nghe']);
+            if ('TA Viết' in r) st.taViet = clean(r['TA Viết']);
+            if ('Khoa học' in r) st.khoaHoc = clean(r['Khoa học']);
+            if ('LS & ĐL' in r) st.lsdl = clean(r['LS & ĐL']);
+            else if ('LS và ĐL' in r) st.lsdl = clean(r['LS và ĐL']);
+            if ('Ghi chú' in r) st.note = String(r['Ghi chú'] || '').trim();
+
+            st.tvChung = avgRound(st.tvViet, st.tvDoc);
+            st.taChung = avgRound(st.taNghe, st.taViet);
+            updatedRecords.push(st);
+            matchedCount++;
+          });
+
+          renderNhapDiem();
+          event.target.value = '';
+          if (!updatedRecords.length) {
+            return alert(`Không tìm thấy học sinh nào khớp "Mã học sinh" với lớp ${cls}. Vui lòng kiểm tra cột Mã học sinh trong file Excel.`);
+          }
+
+          setBadge(`Đang lưu ${matchedCount} HS từ Excel...`, 'bg-amber-600');
+          fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'saveClass', records: updatedRecords })
+          })
+            .then(r => r.json())
+            .then(res => {
+              if (res.status === 'ok') {
+                setBadge(`Đã nhập & lưu ${matchedCount} HS lớp ${cls} ✓`, 'bg-emerald-600');
+                alert(`Đã đối chiếu theo Mã học sinh và lưu thành công ${matchedCount}/${classStudents.length} học sinh lớp ${cls}!`);
+              } else throw new Error(res.message);
+            })
+            .catch(err => {
+              setBadge('Lỗi lưu Excel!', 'bg-red-600');
+              alert('Lỗi khi lưu lên Google Sheet: ' + err.message);
+            });
+        } catch (err) {
+          alert('Không đọc được file Excel: ' + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // ============ TAB 2: XEM ĐIỂM & PHỔ ĐIỂM ============
+    function renderXemVaPhoDiem() {
+      const cls = document.getElementById('selectClassXem').value;
+      const list = allStudents.filter(s => s.className === cls);
+      document.getElementById('infoXem').textContent = `Sĩ số: ${list.length} học sinh`;
+
+      const rows = list.map((s, i) => `
+        <tr class="hover:bg-blue-50/40">
+          <td class="border p-1.5 text-center">${i + 1}</td>
+          <td class="border p-1.5 text-center font-mono text-xs text-slate-600">${s.studentId || ''}</td>
+          <td class="border p-1.5 font-medium">${s.name}</td>
+          <td class="border p-1.5 text-center">${s.dob}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.toan)}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.tvViet)}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.tvDoc)}</td>
+          <td class="border p-1.5 text-center font-semibold bg-blue-50/60">${formatScoreComma(avgRound(s.tvViet, s.tvDoc))}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.congNghe)}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.tinHoc)}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.taNghe)}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.taViet)}</td>
+          <td class="border p-1.5 text-center font-semibold bg-blue-50/60">${formatScoreComma(avgRound(s.taNghe, s.taViet))}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.khoaHoc)}</td>
+          <td class="border p-1.5 text-center">${formatScoreComma(s.lsdl)}</td>
+          <td class="border p-1.5">${s.note || ''}</td>
+        </tr>`).join('');
+
+      document.getElementById('boxBangDiemLop').innerHTML = `
+        <div class="text-center mb-4">
+          <div class="font-semibold text-sm text-slate-600">UBND XÃ VŨ DƯƠNG - TRƯỜNG TIỂU HỌC NAM VŨ DƯƠNG</div>
+          <h2 class="text-lg font-bold text-blue-900 mt-1">BẢNG ĐIỂM KIỂM TRA HỌC KÌ I — LỚP ${cls}</h2>
+          <div class="text-sm text-slate-600">Năm học: 2026-2027 • Sĩ số: ${list.length} học sinh</div>
+        </div>
+        <table class="w-full text-sm border-collapse">
+          <thead class="bg-blue-50 text-blue-900">
+            <tr>
+              <th rowspan="2" class="border p-2 w-12">STT</th>
+              <th rowspan="2" class="border p-2 min-w-[115px]">Mã học sinh</th>
+              <th rowspan="2" class="border p-2 text-left min-w-[180px]">Họ và tên</th>
+              <th rowspan="2" class="border p-2 min-w-[100px]">Ngày sinh</th>
+              <th rowspan="2" class="border p-2 col-sl">Toán</th>
+              <th colspan="3" class="border p-1.5">Tiếng Việt</th>
+              <th rowspan="2" class="border p-2 col-sl">Công nghệ</th>
+              <th rowspan="2" class="border p-2 col-sl">Tin học</th>
+              <th colspan="3" class="border p-1.5">Tiếng Anh</th>
+              <th rowspan="2" class="border p-2 col-sl">Khoa học</th>
+              <th rowspan="2" class="border p-2 col-sl">LS & ĐL</th>
+              <th rowspan="2" class="border p-2 min-w-[110px]">Ghi chú</th>
+            </tr>
+            <tr>
+              <th class="border p-1.5 col-sl">Viết</th>
+              <th class="border p-1.5 col-sl">Đọc</th>
+              <th class="border p-1.5 col-sl bg-blue-100">Chung</th>
+              <th class="border p-1.5 col-sl">Nghe</th>
+              <th class="border p-1.5 col-sl">Viết</th>
+              <th class="border p-1.5 col-sl bg-blue-100">Chung</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+
+      const subjects = [
+        { k: 'toan', n: 'Toán' }, { k: 'tvViet', n: 'TV Viết' }, { k: 'tvDoc', n: 'TV Đọc' }, { k: 'tvChung', n: 'TV Chung' },
+        { k: 'congNghe', n: 'Công nghệ' }, { k: 'tinHoc', n: 'Tin học' }, { k: 'taNghe', n: 'TA Nghe' }, { k: 'taViet', n: 'TA Viết' },
+        { k: 'taChung', n: 'TA Chung' }, { k: 'khoaHoc', n: 'Khoa học' }, { k: 'lsdl', n: 'LS & ĐL' }
+      ];
+      let html = `<h3 class="text-lg font-bold text-center text-blue-900 mb-3">TỔNG HỢP PHỔ ĐIỂM LỚP ${cls}</h3>
+        <table class="w-full text-sm border-collapse"><thead class="bg-blue-50 text-blue-900">
+        <tr><th class="border p-2 text-left min-w-[165px]">Mức điểm</th>${subjects.map(s => `<th class="border p-2 col-sl">${s.n}</th>`).join('')}</tr>
+        </thead><tbody>`;
+
+      for (let d = 10; d >= 1; d--) {
+        const label = d === 10 ? 'Điểm 10' : `Từ ${d} đến dưới ${d + 1}`;
+        html += `<tr class="hover:bg-blue-50/40"><td class="border p-2 font-medium">${label}</td>`;
+        subjects.forEach(sub => {
+          const cnt = list.filter(st => {
+            const v = sub.k === 'tvChung' ? avgRound(st.tvViet, st.tvDoc) : sub.k === 'taChung' ? avgRound(st.taNghe, st.taViet) : st[sub.k];
+            if (v === '' || v === null) return false;
+            const n = Number(String(v).trim().replace(',', '.'));
+            if (isNaN(n)) return false;
+            return d === 10 ? n === 10 : (n >= d && n < d + 1);
+          }).length;
+          html += `<td class="border p-2 text-center">${cnt}</td>`;
+        });
+        html += `</tr>`;
+      }
+      html += `</tbody></table>`;
+      document.getElementById('boxPhoDiemLop').innerHTML = html;
+    }
+
+    function exportClassScoreAndDist() {
+      const cls = document.getElementById('selectClassXem').value;
+      const list = allStudents.filter(s => s.className === cls);
+      if (!list.length) return alert('Chưa có học sinh trong lớp ' + cls);
+
+      const wb = XLSX.utils.book_new();
+      const scoreRows = list.map((s, idx) => ({
+        'STT': idx + 1,
+        'Mã học sinh': s.studentId || '',
+        'Họ và tên': s.name,
+        'Ngày sinh': s.dob,
+        'Toán': formatScoreComma(s.toan),
+        'TV Viết': formatScoreComma(s.tvViet),
+        'TV Đọc': formatScoreComma(s.tvDoc),
+        'TV Chung': formatScoreComma(avgRound(s.tvViet, s.tvDoc)),
+        'Công nghệ': formatScoreComma(s.congNghe),
+        'Tin học': formatScoreComma(s.tinHoc),
+        'TA Nghe': formatScoreComma(s.taNghe),
+        'TA Viết': formatScoreComma(s.taViet),
+        'TA Chung': formatScoreComma(avgRound(s.taNghe, s.taViet)),
+        'Khoa học': formatScoreComma(s.khoaHoc),
+        'LS & ĐL': formatScoreComma(s.lsdl),
+        'Ghi chú': s.note || ''
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scoreRows), `Bang_diem_${cls}`);
+
+      const subjects = [
+        { k: 'toan', n: 'Toán' }, { k: 'tvViet', n: 'TV Viết' }, { k: 'tvDoc', n: 'TV Đọc' }, { k: 'tvChung', n: 'TV Chung' },
+        { k: 'congNghe', n: 'Công nghệ' }, { k: 'tinHoc', n: 'Tin học' }, { k: 'taNghe', n: 'TA Nghe' }, { k: 'taViet', n: 'TA Viết' },
+        { k: 'taChung', n: 'TA Chung' }, { k: 'khoaHoc', n: 'Khoa học' }, { k: 'lsdl', n: 'LS & ĐL' }
+      ];
+      const distRows = [];
+      for (let d = 10; d >= 1; d--) {
+        const rowObj = { 'Mức điểm': d === 10 ? 'Điểm 10' : `Từ ${d} đến dưới ${d + 1}` };
+        subjects.forEach(sub => {
+          rowObj[sub.n] = list.filter(st => {
+            const v = sub.k === 'tvChung' ? avgRound(st.tvViet, st.tvDoc) : sub.k === 'taChung' ? avgRound(st.taNghe, st.taViet) : st[sub.k];
+            if (v === '' || v === null) return false;
+            const n = Number(String(v).trim().replace(',', '.'));
+            if (isNaN(n)) return false;
+            return d === 10 ? n === 10 : (n >= d && n < d + 1);
+          }).length;
+        });
+        distRows.push(rowObj);
+      }
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(distRows), `Pho_diem_${cls}`);
+      XLSX.writeFile(wb, `Bang_diem_va_Pho_diem_${cls}.xlsx`);
+    }
+
+    // ============ TAB 3 & 4: THỐNG KÊ KHỐI & TOÀN TRƯỜNG ============
+    function calcBands(list, key) {
+      const b = { '9-10': 0, '7-8': 0, '5-6': 0, '3-4': 0, '1-2': 0, total: 0 };
+      list.forEach(st => {
+        const v = key === 'tvChung' ? avgRound(st.tvViet, st.tvDoc) : key === 'taChung' ? avgRound(st.taNghe, st.taViet) : st[key];
+        if (v === '' || v === null) return;
+        const n = Number(String(v).trim().replace(',', '.'));
+        if (isNaN(n)) return;
+        b.total++;
+        if (n >= 9) b['9-10']++;
+        else if (n >= 7) b['7-8']++;
+        else if (n >= 5) b['5-6']++;
+        else if (n >= 3) b['3-4']++;
+        else b['1-2']++;
+      });
+      return b;
+    }
+
+    function pct(v, t) { return t ? (v * 100 / t).toFixed(1) + '%' : '0.0%'; }
+
+    function renderKhoi() {
+      const k = document.getElementById('selectKhoi').value;
+      const mon = document.getElementById('selectMonKhoi').value;
+      const clsList = classes.filter(c => c.startsWith(k));
+      let html = `<h3 class="text-lg font-bold text-center mb-4 text-blue-900">THỐNG KÊ CHẤT LƯỢNG KHỐI ${k}</h3>
+        <table class="w-full text-sm border-collapse"><thead class="bg-blue-50">
+        <tr>
+          <th rowspan="2" class="border p-2 min-w-[75px]">Lớp</th>
+          <th rowspan="2" class="border p-2 min-w-[65px]">Sĩ số</th>
+          <th colspan="2" class="border p-2">Điểm 9;10</th>
+          <th colspan="2" class="border p-2">Điểm 7;8</th>
+          <th colspan="2" class="border p-2">Điểm 5;6</th>
+          <th colspan="2" class="border p-2">Điểm 3;4</th>
+          <th colspan="2" class="border p-2">Điểm 1;2</th>
+          <th rowspan="2" class="border p-2 min-w-[70px]">Đã KT</th>
+          <th rowspan="2" class="border p-2 min-w-[85px]">Không KT</th>
+        </tr>
+        <tr>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+        </tr></thead><tbody>`;
+      let sum = { s:0, t:0, '9-10':0, '7-8':0, '5-6':0, '3-4':0, '1-2':0 };
+      clsList.forEach(c => {
+        const list = allStudents.filter(st => st.className === c);
+        const b = calcBands(list, mon);
+        sum.s += list.length; sum.t += b.total;
+        ['9-10','7-8','5-6','3-4','1-2'].forEach(g => sum[g] += b[g]);
+        html += `<tr class="hover:bg-blue-50/40">
+          <td class="border p-2 font-semibold text-center">${c}</td>
+          <td class="border p-2 text-center">${list.length}</td>
+          <td class="border p-2 text-center">${b['9-10']}</td><td class="border p-2 text-center">${pct(b['9-10'], b.total)}</td>
+          <td class="border p-2 text-center">${b['7-8']}</td><td class="border p-2 text-center">${pct(b['7-8'], b.total)}</td>
+          <td class="border p-2 text-center">${b['5-6']}</td><td class="border p-2 text-center">${pct(b['5-6'], b.total)}</td>
+          <td class="border p-2 text-center">${b['3-4']}</td><td class="border p-2 text-center">${pct(b['3-4'], b.total)}</td>
+          <td class="border p-2 text-center">${b['1-2']}</td><td class="border p-2 text-center">${pct(b['1-2'], b.total)}</td>
+          <td class="border p-2 text-center">${b.total}</td>
+          <td class="border p-2 text-center">${list.length - b.total}</td>
+        </tr>`;
+      });
+      html += `<tr class="bg-blue-50 font-bold">
+        <td class="border p-2 text-center">Tổng khối ${k}</td>
+        <td class="border p-2 text-center">${sum.s}</td>
+        <td class="border p-2 text-center">${sum['9-10']}</td><td class="border p-2 text-center">${pct(sum['9-10'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['7-8']}</td><td class="border p-2 text-center">${pct(sum['7-8'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['5-6']}</td><td class="border p-2 text-center">${pct(sum['5-6'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['3-4']}</td><td class="border p-2 text-center">${pct(sum['3-4'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['1-2']}</td><td class="border p-2 text-center">${pct(sum['1-2'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum.t}</td>
+        <td class="border p-2 text-center">${sum.s - sum.t}</td>
+      </tr></tbody></table>`;
+      document.getElementById('boxKhoi').innerHTML = html;
+    }
+
+    function renderTruong() {
+      const mon = document.getElementById('selectMonTruong').value;
+      let html = `<h3 class="text-lg font-bold text-center mb-4 text-blue-900">THỐNG KÊ CHẤT LƯỢNG TOÀN TRƯỜNG</h3>
+        <table class="w-full text-sm border-collapse"><thead class="bg-blue-50">
+        <tr>
+          <th rowspan="2" class="border p-2 min-w-[85px]">Khối</th>
+          <th rowspan="2" class="border p-2 min-w-[65px]">Sĩ số</th>
+          <th colspan="2" class="border p-2">Điểm 9;10</th>
+          <th colspan="2" class="border p-2">Điểm 7;8</th>
+          <th colspan="2" class="border p-2">Điểm 5;6</th>
+          <th colspan="2" class="border p-2">Điểm 3;4</th>
+          <th colspan="2" class="border p-2">Điểm 1;2</th>
+          <th rowspan="2" class="border p-2 min-w-[70px]">Đã KT</th>
+          <th rowspan="2" class="border p-2 min-w-[85px]">Không KT</th>
+        </tr>
+        <tr>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+          <th class="border p-2 col-sl">SL</th><th class="border p-2 col-pct">%</th>
+        </tr></thead><tbody>`;
+      let sum = { s:0, t:0, '9-10':0, '7-8':0, '5-6':0, '3-4':0, '1-2':0 };
+      ['1','2','3','4','5'].forEach(k => {
+        const list = allStudents.filter(st => st.className && st.className.startsWith(k));
+        const b = calcBands(list, mon);
+        sum.s += list.length; sum.t += b.total;
+        ['9-10','7-8','5-6','3-4','1-2'].forEach(g => sum[g] += b[g]);
+        html += `<tr class="hover:bg-blue-50/40">
+          <td class="border p-2 font-semibold text-center">Khối ${k}</td>
+          <td class="border p-2 text-center">${list.length}</td>
+          <td class="border p-2 text-center">${b['9-10']}</td><td class="border p-2 text-center">${pct(b['9-10'], b.total)}</td>
+          <td class="border p-2 text-center">${b['7-8']}</td><td class="border p-2 text-center">${pct(b['7-8'], b.total)}</td>
+          <td class="border p-2 text-center">${b['5-6']}</td><td class="border p-2 text-center">${pct(b['5-6'], b.total)}</td>
+          <td class="border p-2 text-center">${b['3-4']}</td><td class="border p-2 text-center">${pct(b['3-4'], b.total)}</td>
+          <td class="border p-2 text-center">${b['1-2']}</td><td class="border p-2 text-center">${pct(b['1-2'], b.total)}</td>
+          <td class="border p-2 text-center">${b.total}</td>
+          <td class="border p-2 text-center">${list.length - b.total}</td>
+        </tr>`;
+      });
+      html += `<tr class="bg-blue-50 font-bold">
+        <td class="border p-2 text-center">CHUNG</td>
+        <td class="border p-2 text-center">${sum.s}</td>
+        <td class="border p-2 text-center">${sum['9-10']}</td><td class="border p-2 text-center">${pct(sum['9-10'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['7-8']}</td><td class="border p-2 text-center">${pct(sum['7-8'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['5-6']}</td><td class="border p-2 text-center">${pct(sum['5-6'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['3-4']}</td><td class="border p-2 text-center">${pct(sum['3-4'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum['1-2']}</td><td class="border p-2 text-center">${pct(sum['1-2'], sum.t)}</td>
+        <td class="border p-2 text-center">${sum.t}</td>
+        <td class="border p-2 text-center">${sum.s - sum.t}</td>
+      </tr></tbody></table>`;
+      document.getElementById('boxTruong').innerHTML = html;
+    }
+
+    function buildStatHeader(firstColLabel, titleText) {
+      return [
+        [titleText],
+        [],
+        [firstColLabel, 'Sĩ số', 'Điểm 9;10', '', 'Điểm 7;8', '', 'Điểm 5;6', '', 'Điểm 3;4', '', 'Điểm 1;2', '', 'Đã KT', 'Không KT'],
+        ['', '', 'SL', '%', 'SL', '%', 'SL', '%', 'SL', '%', 'SL', '%', '', '']
+      ];
+    }
+
+    function makeSheetFromAoA(aoa) {
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 13 } },
+        { s: { r: 2, c: 0 }, e: { r: 3, c: 0 } },
+        { s: { r: 2, c: 1 }, e: { r: 3, c: 1 } },
+        { s: { r: 2, c: 2 }, e: { r: 2, c: 3 } },
+        { s: { r: 2, c: 4 }, e: { r: 2, c: 5 } },
+        { s: { r: 2, c: 6 }, e: { r: 2, c: 7 } },
+        { s: { r: 2, c: 8 }, e: { r: 2, c: 9 } },
+        { s: { r: 2, c: 10 }, e: { r: 2, c: 11 } },
+        { s: { r: 2, c: 12 }, e: { r: 3, c: 12 } },
+        { s: { r: 2, c: 13 }, e: { r: 3, c: 13 } }
+      ];
+      return ws;
+    }
+
+    function exportKhoiCurrentSubject() {
+      const k = document.getElementById('selectKhoi').value;
+      const monKey = document.getElementById('selectMonKhoi').value;
+      const monObj = STAT_SUBJECTS.find(s => s.k === monKey) || { k: monKey, n: monKey };
+      const clsList = classes.filter(c => c.startsWith(k));
+      const aoa = buildStatHeader('Lớp', `THỐNG KÊ CHẤT LƯỢNG KHỐI ${k} - MÔN ${monObj.n.toUpperCase()}`);
+      let sum = { s: 0, t: 0, '9-10': 0, '7-8': 0, '5-6': 0, '3-4': 0, '1-2': 0 };
+      clsList.forEach(c => {
+        const list = allStudents.filter(st => st.className === c);
+        const b = calcBands(list, monKey);
+        sum.s += list.length; sum.t += b.total;
+        ['9-10','7-8','5-6','3-4','1-2'].forEach(g => sum[g] += b[g]);
+        aoa.push([c, list.length, b['9-10'], pct(b['9-10'], b.total), b['7-8'], pct(b['7-8'], b.total), b['5-6'], pct(b['5-6'], b.total), b['3-4'], pct(b['3-4'], b.total), b['1-2'], pct(b['1-2'], b.total), b.total, list.length - b.total]);
+      });
+      aoa.push([`Tổng khối ${k}`, sum.s, sum['9-10'], pct(sum['9-10'], sum.t), sum['7-8'], pct(sum['7-8'], sum.t), sum['5-6'], pct(sum['5-6'], sum.t), sum['3-4'], pct(sum['3-4'], sum.t), sum['1-2'], pct(sum['1-2'], sum.t), sum.t, sum.s - sum.t]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, makeSheetFromAoA(aoa), `Khoi_${k}`);
+      XLSX.writeFile(wb, `Thong_ke_Khoi_${k}_${monObj.k}.xlsx`);
+    }
+
+    function exportAllKhoiAndSubjects() {
+      const wb = XLSX.utils.book_new();
+      ['1','2','3','4','5'].forEach(k => {
+        const clsList = classes.filter(c => c.startsWith(k));
+        const aoa = [
+          [`THỐNG KÊ CHẤT LƯỢNG TẤT CẢ CÁC MÔN - KHỐI ${k}`],
+          [],
+          ['Môn', 'Lớp', 'Sĩ số', 'Điểm 9;10', '', 'Điểm 7;8', '', 'Điểm 5;6', '', 'Điểm 3;4', '', 'Điểm 1;2', '', 'Đã KT', 'Không KT'],
+          ['', '', '', 'SL', '%', 'SL', '%', 'SL', '%', 'SL', '%', 'SL', '%', '', '']
+        ];
+        STAT_SUBJECTS.forEach(sub => {
+          let sum = { s: 0, t: 0, '9-10': 0, '7-8': 0, '5-6': 0, '3-4': 0, '1-2': 0 };
+          clsList.forEach(c => {
+            const list = allStudents.filter(st => st.className === c);
+            const b = calcBands(list, sub.k);
+            sum.s += list.length; sum.t += b.total;
+            ['9-10','7-8','5-6','3-4','1-2'].forEach(g => sum[g] += b[g]);
+            aoa.push([sub.n, c, list.length, b['9-10'], pct(b['9-10'], b.total), b['7-8'], pct(b['7-8'], b.total), b['5-6'], pct(b['5-6'], b.total), b['3-4'], pct(b['3-4'], b.total), b['1-2'], pct(b['1-2'], b.total), b.total, list.length - b.total]);
+          });
+          aoa.push([sub.n, `Tổng khối ${k}`, sum.s, sum['9-10'], pct(sum['9-10'], sum.t), sum['7-8'], pct(sum['7-8'], sum.t), sum['5-6'], pct(sum['5-6'], sum.t), sum['3-4'], pct(sum['3-4'], sum.t), sum['1-2'], pct(sum['1-2'], sum.t), sum.t, sum.s - sum.t]);
+          aoa.push([]);
+        });
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [
+          { s: { r: 0, c: 0 }, e: { r: 0, c: 14 } },
+          { s: { r: 2, c: 0 }, e: { r: 3, c: 0 } },
+          { s: { r: 2, c: 1 }, e: { r: 3, c: 1 } },
+          { s: { r: 2, c: 2 }, e: { r: 3, c: 2 } },
+          { s: { r: 2, c: 3 }, e: { r: 2, c: 4 } },
+          { s: { r: 2, c: 5 }, e: { r: 2, c: 6 } },
+          { s: { r: 2, c: 7 }, e: { r: 2, c: 8 } },
+          { s: { r: 2, c: 9 }, e: { r: 2, c: 10 } },
+          { s: { r: 2, c: 11 }, e: { r: 2, c: 12 } },
+          { s: { r: 2, c: 13 }, e: { r: 3, c: 13 } },
+          { s: { r: 2, c: 14 }, e: { r: 3, c: 14 } }
+        ];
+        XLSX.utils.book_append_sheet(wb, ws, `Khoi_${k}`);
+      });
+      XLSX.writeFile(wb, 'Thong_ke_tat_ca_khoi_va_mon.xlsx');
+    }
+
+    function exportTruongAllSubjects() {
+      const wb = XLSX.utils.book_new();
+      STAT_SUBJECTS.forEach(sub => {
+        const aoa = buildStatHeader('Khối', `THỐNG KÊ CHẤT LƯỢNG TOÀN TRƯỜNG - MÔN ${sub.n.toUpperCase()}`);
+        let sum = { s: 0, t: 0, '9-10': 0, '7-8': 0, '5-6': 0, '3-4': 0, '1-2': 0 };
+        ['1','2','3','4','5'].forEach(k => {
+          const list = allStudents.filter(st => st.className && st.className.startsWith(k));
+          const b = calcBands(list, sub.k);
+          sum.s += list.length; sum.t += b.total;
+          ['9-10','7-8','5-6','3-4','1-2'].forEach(g => sum[g] += b[g]);
+          aoa.push([`Khối ${k}`, list.length, b['9-10'], pct(b['9-10'], b.total), b['7-8'], pct(b['7-8'], b.total), b['5-6'], pct(b['5-6'], b.total), b['3-4'], pct(b['3-4'], b.total), b['1-2'], pct(b['1-2'], b.total), b.total, list.length - b.total]);
+        });
+        aoa.push(['CHUNG', sum.s, sum['9-10'], pct(sum['9-10'], sum.t), sum['7-8'], pct(sum['7-8'], sum.t), sum['5-6'], pct(sum['5-6'], sum.t), sum['3-4'], pct(sum['3-4'], sum.t), sum['1-2'], pct(sum['1-2'], sum.t), sum.t, sum.s - sum.t]);
+        XLSX.utils.book_append_sheet(wb, makeSheetFromAoA(aoa), sub.n.slice(0, 31));
+      });
+      XLSX.writeFile(wb, 'Thong_ke_toan_truong_tat_ca_mon.xlsx');
+    }
+
+    window.onload = loadFromSheet;
+  </script>
+</body>
+</html>
